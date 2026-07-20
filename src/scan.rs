@@ -33,7 +33,7 @@ pub fn find_targets(config: &ScanConfig) -> Vec<FoundTarget> {
         .max_depth(config.max_depth)
         .follow_links(false)
         .into_iter()
-        .filter_entry(|e| should_descend(e));
+        .filter_entry(should_descend);
 
     for entry in walker.filter_map(|e| e.ok()) {
         if !entry.file_type().is_dir() {
@@ -63,8 +63,8 @@ fn should_descend(entry: &DirEntry) -> bool {
     // 剪枝：不进入 target / 常见噪音目录
     if entry.depth() > 0 {
         match name.as_ref() {
-            "target" | "node_modules" | ".git" | ".svn" | ".hg" | "dist" | "build"
-            | ".idea" | ".vscode" | "__pycache__" | ".tox" | "venv" | ".venv" => {
+            "target" | "node_modules" | ".git" | ".svn" | ".hg" | "dist" | "build" | ".idea"
+            | ".vscode" | "__pycache__" | ".tox" | "venv" | ".venv" => {
                 return false;
             }
             _ => {}
@@ -106,10 +106,7 @@ mod tests {
 
     #[test]
     fn finds_cargo_target() {
-        let tmp = std::env::temp_dir().join(format!(
-            "rtc-scan-test-{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("rtc-scan-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("proj/target/debug")).unwrap();
         fs::write(tmp.join("proj/Cargo.toml"), "[package]\nname=\"x\"\n").unwrap();
@@ -119,17 +116,17 @@ mod tests {
             max_depth: 8,
         });
         assert_eq!(found.len(), 1);
-        assert!(found[0].target_dir.ends_with("proj/target") || found[0].target_dir.ends_with(r"proj\target"));
+        assert!(
+            found[0].target_dir.ends_with("proj/target")
+                || found[0].target_dir.ends_with(r"proj\target")
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
     fn ignores_bare_target_without_cargo_toml() {
-        let tmp = std::env::temp_dir().join(format!(
-            "rtc-scan-bare-{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("rtc-scan-bare-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("other/target/debug")).unwrap();
 

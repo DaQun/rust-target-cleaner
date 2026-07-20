@@ -29,7 +29,7 @@ const FONT_NAME: &str = "cjk_fallback";
 
 /// 将系统中文字体插入 egui 默认字体族最前，作为主字体以正确渲染中文。
 pub fn install_cjk_fonts(ctx: &egui::Context) {
-    let Some((path, data)) = load_first_available() else {
+    let Some((_path, data)) = load_first_available() else {
         eprintln!(
             "警告: 未找到可用的中文字体，界面中文可能显示为方框。\
              请安装「等线」或「黑体」等系统字体。"
@@ -44,10 +44,7 @@ pub fn install_cjk_fonts(ctx: &egui::Context) {
     );
 
     // 插到最前：中英混排时优先用该字体（多数中文字体也含基本拉丁字符）
-    for family in [
-        egui::FontFamily::Proportional,
-        egui::FontFamily::Monospace,
-    ] {
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         fonts
             .families
             .entry(family)
@@ -56,7 +53,6 @@ pub fn install_cjk_fonts(ctx: &egui::Context) {
     }
 
     ctx.set_fonts(fonts);
-    eprintln!("已加载中文字体: {}", path.display());
 }
 
 fn load_first_available() -> Option<(std::path::PathBuf, Vec<u8>)> {

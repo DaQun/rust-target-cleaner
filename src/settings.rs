@@ -47,10 +47,10 @@ fn load_from(path: &Path) -> Settings {
                 settings.scan_root = Some(value.to_string());
             }
             "max_depth" => {
-                if let Ok(n) = value.parse::<usize>() {
-                    if (1..=64).contains(&n) {
-                        settings.max_depth = Some(n);
-                    }
+                if let Ok(n) = value.parse::<usize>()
+                    && (1..=64).contains(&n)
+                {
+                    settings.max_depth = Some(n);
                 }
             }
             "language" => {
@@ -68,11 +68,14 @@ pub fn save(settings: &Settings) {
         eprintln!("warning: cannot resolve config dir; settings not saved");
         return;
     };
-    if let Some(parent) = path.parent() {
-        if let Err(e) = fs::create_dir_all(parent) {
-            eprintln!("warning: create config dir failed {}: {e}", parent.display());
-            return;
-        }
+    if let Some(parent) = path.parent()
+        && let Err(e) = fs::create_dir_all(parent)
+    {
+        eprintln!(
+            "warning: create config dir failed {}: {e}",
+            parent.display()
+        );
+        return;
     }
 
     let mut body = String::from("# rust-target-cleaner settings\n");

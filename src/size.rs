@@ -20,8 +20,5 @@ pub fn dir_size(path: &Path) -> u64 {
 
 /// 并行计算多个目录的体积，顺序与输入一致。
 pub fn dir_sizes(paths: &[impl AsRef<Path> + Sync]) -> Vec<u64> {
-    paths
-        .par_iter()
-        .map(|p| dir_size(p.as_ref()))
-        .collect()
+    paths.par_iter().map(|p| dir_size(p.as_ref())).collect()
 }

@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -40,6 +41,13 @@ enum Phase {
     Cleaning,
 }
 
+/// 列表排序字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SortKey {
+    Size,
+    Modified,
+}
+
 enum WorkerMsg {
     ScanDone {
         entries: Vec<TargetEntry>,
@@ -61,6 +69,8 @@ pub struct TargetCleanerApp {
     status_line: String,
     warnings: Vec<String>,
     show_confirm: bool,
+    sort_key: SortKey,
+    /// `true` 为降序（体积大→小，时间新→旧）。
     sort_desc: bool,
     /// 首帧自动扫描（`--auto-scan`，便于截图/演示）。
     auto_scan_pending: bool,
@@ -95,6 +105,7 @@ impl TargetCleanerApp {
             status_line: t.welcome.into(),
             warnings: Vec::new(),
             show_confirm: false,
+            sort_key: SortKey::Size,
             sort_desc: true,
             auto_scan_pending,
             rx,
@@ -133,25 +144,17 @@ impl TargetCleanerApp {
         let t = self.t();
         self.status_line = match self.phase {
             Phase::Idle => t.welcome.into(),
-            Phase::Scanning => {
-                i18n::fill(
-                    "{scanning} {path} …",
-                    &[
-                        ("scanning", t.scanning),
-                        ("path", self.scan_root.trim()),
-                    ],
-                )
-            }
+            Phase::Scanning => i18n::fill(
+                "{scanning} {path} …",
+                &[("scanning", t.scanning), ("path", self.scan_root.trim())],
+            ),
             Phase::Ready => {
                 if self.entries.is_empty() {
                     t.welcome.into()
                 } else {
                     let n = self.entries.len().to_string();
                     let size = format_bytes(self.total_size());
-                    i18n::fill(
-                        t.scan_done,
-                        &[("n", &n), ("size", &size)],
-                    )
+                    i18n::fill(t.scan_done, &[("n", &n), ("size", &size)])
                 }
             }
             Phase::Cleaning => {
@@ -169,10 +172,7 @@ impl TargetCleanerApp {
                 let remaining_s = remaining.to_string();
                 i18n::fill(
                     t.cleaning_progress,
-                    &[
-                        ("finished", &finished_s),
-                        ("remaining", &remaining_s),
-                    ],
+                    &[("finished", &finished_s), ("remaining", &remaining_s)],
                 )
             }
         };
@@ -194,13 +194,20 @@ impl TargetCleanerApp {
     }
 
     fn sort_entries(&mut self) {
-        if self.sort_desc {
-            self.entries
-                .sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        let key = self.sort_key;
+        let desc = self.sort_desc;
+        self.entries.sort_by(|a, b| cmp_entries(a, b, key, desc));
+    }
+
+    /// 切换到指定排序字段；若已是该字段则反转方向，否则默认降序。
+    fn set_sort_key(&mut self, key: SortKey) {
+        if self.sort_key == key {
+            self.sort_desc = !self.sort_desc;
         } else {
-            self.entries
-                .sort_by(|a, b| a.size_bytes.cmp(&b.size_bytes));
+            self.sort_key = key;
+            self.sort_desc = true;
         }
+        self.sort_entries();
     }
 
     fn format_outcome(&self, outcome: &CleanOutcome) -> String {
@@ -327,22 +334,17 @@ impl TargetCleanerApp {
     fn poll_worker(&mut self) {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                WorkerMsg::ScanDone { mut entries, warnings } => {
-                    if self.sort_desc {
-                        entries.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
-                    } else {
-                        entries.sort_by(|a, b| a.size_bytes.cmp(&b.size_bytes));
-                    }
+                WorkerMsg::ScanDone { entries, warnings } => {
                     let n = entries.len();
                     let total: u64 = entries.iter().map(|e| e.size_bytes).sum();
                     self.entries = entries;
                     self.warnings = warnings;
                     self.phase = Phase::Ready;
+                    self.sort_entries();
                     let t = self.t();
                     let n_s = n.to_string();
                     let size = format_bytes(total);
-                    self.status_line =
-                        i18n::fill(t.scan_done, &[("n", &n_s), ("size", &size)]);
+                    self.status_line = i18n::fill(t.scan_done, &[("n", &n_s), ("size", &size)]);
                 }
                 WorkerMsg::CleanProgress { index, result } => {
                     let err_text = if result.outcome.ok() {
@@ -377,10 +379,7 @@ impl TargetCleanerApp {
                     let remaining_s = remaining.to_string();
                     self.status_line = i18n::fill(
                         t.cleaning_progress,
-                        &[
-                            ("finished", &finished_s),
-                            ("remaining", &remaining_s),
-                        ],
+                        &[("finished", &finished_s), ("remaining", &remaining_s)],
                     );
                 }
                 WorkerMsg::CleanDone => {
@@ -438,14 +437,12 @@ impl TargetCleanerApp {
             if ui
                 .add_enabled(!self.busy(), egui::Button::new(t.browse))
                 .clicked()
-            {
-                if let Some(folder) = rfd::FileDialog::new()
+                && let Some(folder) = rfd::FileDialog::new()
                     .set_title(t.browse_dialog_title)
                     .pick_folder()
-                {
-                    self.scan_root = folder.display().to_string();
-                    self.persist_prefs();
-                }
+            {
+                self.scan_root = folder.display().to_string();
+                self.persist_prefs();
             }
 
             if ui
@@ -490,39 +487,90 @@ impl TargetCleanerApp {
                     e.selected = false;
                 }
             }
-            let sort_label = if self.sort_desc {
-                t.sort_size_desc
-            } else {
-                t.sort_size_asc
+            ui.label(t.sort_label);
+            let size_label = match (self.sort_key == SortKey::Size, self.sort_desc) {
+                (true, true) => t.sort_size_desc,
+                (true, false) => t.sort_size_asc,
+                (false, _) => t.sort_size,
             };
+            let mtime_label = match (self.sort_key == SortKey::Modified, self.sort_desc) {
+                (true, true) => t.sort_mtime_desc,
+                (true, false) => t.sort_mtime_asc,
+                (false, _) => t.sort_mtime,
+            };
+            let busy = self.busy();
             if ui
-                .add_enabled(!self.busy(), egui::Button::new(sort_label))
+                .add_enabled(!busy, egui::Button::new(size_label))
+                .on_hover_text(t.sort_size_hover)
                 .clicked()
             {
-                self.sort_desc = !self.sort_desc;
-                self.sort_entries();
+                self.set_sort_key(SortKey::Size);
+            }
+            if ui
+                .add_enabled(!busy, egui::Button::new(mtime_label))
+                .on_hover_text(t.sort_mtime_hover)
+                .clicked()
+            {
+                self.set_sort_key(SortKey::Modified);
             }
         });
     }
 
     fn ui_table(&mut self, ui: &mut egui::Ui) {
         let t = self.t();
-        let available = ui.available_height() - 72.0;
+        let available_h = ui.available_height() - 72.0;
+        // 在进入 ScrollArea 前锁定宽度，避免长路径把后续列挤出视口。
+        let table_width = ui.available_width();
+        let spacing_x = ui.spacing().item_spacing.x;
+        let row_h = ui.spacing().interact_size.y;
+
+        let checkbox_w = 28.0;
+        let size_w = 72.0;
+        let mtime_w = 130.0;
+        let status_w = 80.0;
+        let fixed = checkbox_w + size_w + mtime_w + status_w + spacing_x * 5.0;
+        let path_budget = (table_width - fixed).max(160.0);
+        let project_w = path_budget * 0.48;
+        let target_w = path_budget - project_w;
+
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .max_height(available.max(120.0))
+            .max_height(available_h.max(120.0))
             .show(ui, |ui| {
+                // 限制内容区宽度，防止 Grid 按完整路径无限撑宽。
+                ui.set_width(table_width);
+
                 egui::Grid::new("target_table")
                     .num_columns(6)
                     .striped(true)
-                    .min_col_width(40.0)
+                    .min_col_width(20.0)
                     .show(ui, |ui| {
-                        ui.strong("");
-                        ui.strong(t.col_project);
-                        ui.strong(t.col_target);
-                        ui.strong(t.col_size);
-                        ui.strong(t.col_modified);
-                        ui.strong(t.col_status);
+                        table_cell(ui, egui::RichText::new("").strong(), checkbox_w, row_h);
+                        table_cell(
+                            ui,
+                            egui::RichText::new(t.col_project).strong(),
+                            project_w,
+                            row_h,
+                        );
+                        table_cell(
+                            ui,
+                            egui::RichText::new(t.col_target).strong(),
+                            target_w,
+                            row_h,
+                        );
+                        table_cell(ui, egui::RichText::new(t.col_size).strong(), size_w, row_h);
+                        table_cell(
+                            ui,
+                            egui::RichText::new(t.col_modified).strong(),
+                            mtime_w,
+                            row_h,
+                        );
+                        table_cell(
+                            ui,
+                            egui::RichText::new(t.col_status).strong(),
+                            status_w,
+                            row_h,
+                        );
                         ui.end_row();
 
                         let busy = self.busy();
@@ -535,26 +583,37 @@ impl TargetCleanerApp {
 
                         for (idx, entry) in self.entries.iter_mut().enumerate() {
                             let can_select = entry.status == EntryStatus::Pending && !busy;
-                            ui.add_enabled(can_select, egui::Checkbox::new(&mut entry.selected, ""));
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(checkbox_w, row_h),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add_enabled(
+                                        can_select,
+                                        egui::Checkbox::new(&mut entry.selected, ""),
+                                    );
+                                },
+                            );
 
-                            ui.label(entry.project_dir.display().to_string())
-                                .on_hover_text(entry.project_dir.display().to_string());
-                            ui.label(entry.target_dir.display().to_string())
-                                .on_hover_text(entry.target_dir.display().to_string());
+                            let project = entry.project_dir.display().to_string();
+                            table_cell(ui, project.as_str(), project_w, row_h)
+                                .on_hover_text(project);
+                            let target = entry.target_dir.display().to_string();
+                            table_cell(ui, target.as_str(), target_w, row_h).on_hover_text(target);
 
                             let size_text = if entry.status == EntryStatus::Deleted {
                                 "—".to_string()
                             } else {
                                 format_bytes(entry.size_bytes)
                             };
-                            ui.label(size_text);
+                            table_cell(ui, size_text, size_w, row_h);
 
                             let mtime_text = if entry.status == EntryStatus::Deleted {
                                 "—".to_string()
                             } else {
                                 format_system_time(entry.modified)
                             };
-                            ui.label(mtime_text).on_hover_text(t.modified_hover);
+                            table_cell(ui, mtime_text, mtime_w, row_h)
+                                .on_hover_text(t.modified_hover);
 
                             let text = &status_texts[idx];
                             let color = match entry.status {
@@ -562,7 +621,8 @@ impl TargetCleanerApp {
                                 EntryStatus::Deleted => egui::Color32::from_rgb(80, 180, 80),
                                 EntryStatus::Error => egui::Color32::from_rgb(220, 80, 80),
                             };
-                            ui.colored_label(color, text).on_hover_text(text);
+                            table_cell(ui, egui::RichText::new(text).color(color), status_w, row_h)
+                                .on_hover_text(text);
                             ui.end_row();
                         }
                     });
@@ -655,6 +715,48 @@ impl TargetCleanerApp {
     }
 }
 
+/// 固定宽度单元格：过长文本截断显示，避免 Grid 被完整路径撑破布局。
+fn table_cell(
+    ui: &mut egui::Ui,
+    text: impl Into<egui::WidgetText>,
+    width: f32,
+    height: f32,
+) -> egui::Response {
+    ui.add_sized(
+        [width, height],
+        egui::Label::new(text).truncate().selectable(false),
+    )
+}
+
+fn cmp_entries(a: &TargetEntry, b: &TargetEntry, key: SortKey, desc: bool) -> Ordering {
+    match key {
+        SortKey::Size => {
+            if desc {
+                b.size_bytes.cmp(&a.size_bytes)
+            } else {
+                a.size_bytes.cmp(&b.size_bytes)
+            }
+        }
+        SortKey::Modified => cmp_modified(&a.modified, &b.modified, desc),
+    }
+}
+
+/// 按修改时间比较；无时间戳的项始终排在末尾。
+fn cmp_modified(a: &Option<SystemTime>, b: &Option<SystemTime>, desc: bool) -> Ordering {
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(ta), Some(tb)) => {
+            if desc {
+                tb.cmp(ta)
+            } else {
+                ta.cmp(tb)
+            }
+        }
+    }
+}
+
 impl eframe::App for TargetCleanerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_worker();
@@ -708,5 +810,71 @@ impl eframe::App for TargetCleanerApp {
         });
 
         self.ui_confirm_modal(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn entry(size: u64, secs_ago: Option<u64>) -> TargetEntry {
+        TargetEntry {
+            project_dir: PathBuf::from("/p"),
+            target_dir: PathBuf::from("/p/target"),
+            size_bytes: size,
+            modified: secs_ago.map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s)),
+            selected: false,
+            status: EntryStatus::Pending,
+            error_detail: None,
+        }
+    }
+
+    #[test]
+    fn sort_by_size_desc() {
+        let mut rows = [entry(10, Some(1)), entry(30, Some(2)), entry(20, Some(3))];
+        rows.sort_by(|a, b| cmp_entries(a, b, SortKey::Size, true));
+        assert_eq!(
+            rows.iter().map(|e| e.size_bytes).collect::<Vec<_>>(),
+            vec![30, 20, 10]
+        );
+    }
+
+    #[test]
+    fn sort_by_modified_desc_newest_first_none_last() {
+        let mut rows = [
+            entry(1, Some(10)),
+            entry(2, None),
+            entry(3, Some(30)),
+            entry(4, Some(20)),
+        ];
+        rows.sort_by(|a, b| cmp_entries(a, b, SortKey::Modified, true));
+        let secs: Vec<Option<u64>> = rows
+            .iter()
+            .map(|e| {
+                e.modified
+                    .map(|t| t.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs())
+            })
+            .collect();
+        assert_eq!(secs, vec![Some(30), Some(20), Some(10), None]);
+    }
+
+    #[test]
+    fn sort_by_modified_asc_oldest_first_none_last() {
+        let mut rows = [
+            entry(1, Some(30)),
+            entry(2, None),
+            entry(3, Some(10)),
+            entry(4, Some(20)),
+        ];
+        rows.sort_by(|a, b| cmp_entries(a, b, SortKey::Modified, false));
+        let secs: Vec<Option<u64>> = rows
+            .iter()
+            .map(|e| {
+                e.modified
+                    .map(|t| t.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs())
+            })
+            .collect();
+        assert_eq!(secs, vec![Some(10), Some(20), Some(30), None]);
     }
 }

@@ -42,7 +42,7 @@ Binary name: `rtc` (`target/release/rtc` / `rtc.exe` on Windows).
 
 - Recursive scan for Cargo projects under a chosen root
 - Only treats `target/` next to a `Cargo.toml` as candidates (safer)
-- Parallel size calculation; sort by size
+- Parallel size calculation; sort by size or last modified time
 - Confirm before permanent delete (not Recycle Bin / Trash)
 - Default-select items larger than 100 MB
 - Remember last scan path and language (中文 / English)

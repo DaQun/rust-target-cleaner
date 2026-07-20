@@ -1,6 +1,6 @@
 [package]
 name = "rust-target-cleaner"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Desktop GUI to scan and clean Rust project target/ directories"
 license = "MIT"
