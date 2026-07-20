@@ -11,7 +11,7 @@ documentation = "https://docs.rs/rust-target-cleaner"
 keywords = ["cargo", "target", "clean", "disk"]
 categories = ["command-line-utilities", "development-tools"]
 authors = ["DaQun"]
-exclude = [".idea/", "*.png"]
+exclude = [".idea/", "docs/demo-fixture/"]
 
 [[bin]]
 name = "rtc"

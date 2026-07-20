@@ -62,6 +62,8 @@ pub struct TargetCleanerApp {
     warnings: Vec<String>,
     show_confirm: bool,
     sort_desc: bool,
+    /// 首帧自动扫描（`--auto-scan`，便于截图/演示）。
+    auto_scan_pending: bool,
     rx: Receiver<WorkerMsg>,
     tx: Sender<WorkerMsg>,
 }
@@ -82,6 +84,7 @@ impl TargetCleanerApp {
         let max_depth = saved.max_depth.unwrap_or(6).clamp(1, 64);
         let lang = saved.language.unwrap_or_else(Language::detect_system);
         let t = lang.texts();
+        let auto_scan_pending = std::env::args().any(|a| a == "--auto-scan");
 
         Self {
             lang,
@@ -93,6 +96,7 @@ impl TargetCleanerApp {
             warnings: Vec::new(),
             show_confirm: false,
             sort_desc: true,
+            auto_scan_pending,
             rx,
             tx,
         }
@@ -654,6 +658,11 @@ impl TargetCleanerApp {
 impl eframe::App for TargetCleanerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_worker();
+
+        if self.auto_scan_pending && self.phase == Phase::Idle {
+            self.auto_scan_pending = false;
+            self.start_scan(ctx);
+        }
 
         if self.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));

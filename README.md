@@ -7,6 +7,20 @@ Desktop GUI tool to scan Rust project `target/` directories, show disk usage, an
 
 桌面 GUI 工具：扫描 Rust 项目的 `target/` 目录，展示占用体积，并按勾选安全删除以释放空间。
 
+## Screenshots
+
+### 中文界面 / Chinese UI
+
+扫描结果列表示例：项目路径、target 路径、体积、最近修改、状态；支持勾选后清理。
+
+![中文界面扫描结果](https://raw.githubusercontent.com/DaQun/rust-target-cleaner/main/docs/images/scan-results-zh.png)
+
+### English UI
+
+Same workflow with the language switcher (top-right: 中文 / English).
+
+![English UI scan results](https://raw.githubusercontent.com/DaQun/rust-target-cleaner/main/docs/images/scan-results-en.png)
+
 ## Install
 
 ```bash
@@ -37,10 +51,10 @@ Binary name: `rtc` (`target/release/rtc` / `rtc.exe` on Windows).
 ## Usage
 
 1. Choose or browse a scan root directory
-2. Adjust max depth if needed, click **Scan**
+2. Adjust max depth if needed, click **Scan** / **扫描**
 3. Select rows to clean (select all / none available)
 4. Check reclaimable size in the footer
-5. **Clean selected…** → confirm → delete
+5. **Clean selected…** / **清理选中…** → confirm → delete
 
 ## Safety
 
