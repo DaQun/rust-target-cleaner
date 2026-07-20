@@ -1,0 +1,32 @@
+[package]
+name = "rust-target-cleaner"
+version = "0.1.0"
+edition = "2024"
+description = "Desktop GUI to scan and clean Rust project target/ directories"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/DaQun/rust-target-cleaner"
+homepage = "https://github.com/DaQun/rust-target-cleaner"
+documentation = "https://docs.rs/rust-target-cleaner"
+keywords = ["cargo", "target", "clean", "disk"]
+categories = ["command-line-utilities", "development-tools"]
+authors = ["DaQun"]
+exclude = [".idea/", "*.png"]
+
+[[bin]]
+name = "rtc"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = true }
+egui = "0.31"
+rfd = "0.15"
+walkdir = "2"
+rayon = "1"
+dirs = "6"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
