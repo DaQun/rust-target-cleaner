@@ -75,6 +75,10 @@ Binary name: `rtc` (`target/release/rtc` / `rtc.exe` on Windows).
 cargo test
 ```
 
+## Friends / 友情链接
+
+- [Linux Do 社区](https://linux.do)
+
 ## License
 
 MIT
